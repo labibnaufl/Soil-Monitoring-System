@@ -177,6 +177,8 @@ model Readings {
   alerts            Alert[]
 
   @@index([deviceId, dateTime])
+  // Mobile sync cursor: insertion order (Planning.md §4.2)
+  @@index([createdAt, id])
   // Deduplication constraint for flaky connections (device retries)
   @@unique([deviceId, unixTime])
   @@map("readings")
@@ -225,6 +227,8 @@ model Alert {
   @@index([deviceId])
   @@index([alertType, status])
   @@index([createdAt])
+  // Mobile sync cursor: station-scoped delta order (Planning.md §4.2)
+  @@index([stationId, updatedAt, id])
   @@map("alerts")
 }
 
