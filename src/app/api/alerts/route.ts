@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { resolveAlert } from "@/lib/alert-resolve";
 import { Prisma } from "@prisma/client";
 
 // GET /api/alerts - Get alerts with filtering (requires login)
@@ -78,59 +79,45 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { alertId, resolutionNote } = body;
 
-    if (!alertId || !resolutionNote) {
+    if (!alertId || typeof resolutionNote !== "string") {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
       );
     }
 
-    const userId = session.user.id;
-
-    const existing = await prisma.alert.findUnique({
-      where: { id: alertId },
-      select: { stationId: true },
+    const outcome = await resolveAlert({
+      alertId,
+      resolutionNote,
+      userId: session.user.id,
+      source: "WEB",
+      scope: {
+        stationId: session.user.stationId ?? null,
+        allowAllStations: session.user.role === "SUPER_ADMIN",
+      },
+      ipAddress:
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+      userAgent: request.headers.get("user-agent"),
     });
-    if (!existing) {
-      return NextResponse.json({ error: "Alert not found" }, { status: 404 });
+
+    switch (outcome.kind) {
+      case "resolved":
+        return NextResponse.json(outcome.alert);
+      case "conflict":
+        return NextResponse.json(
+          { error: "Alert already resolved", alert: outcome.alert },
+          { status: 409 }
+        );
+      case "invalid_note":
+        return NextResponse.json(
+          { error: "Missing required fields" },
+          { status: 400 }
+        );
+      case "not_found":
+        return NextResponse.json({ error: "Alert not found" }, { status: 404 });
+      case "forbidden":
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      existing.stationId !== session.user.stationId
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const alert = await prisma.alert.update({
-      where: { id: alertId },
-      data: {
-        status: "RESOLVED",
-        resolutionNote,
-        resolvedById: userId,
-        resolvedAt: new Date(),
-      },
-      include: {
-        station: {
-          select: {
-            name: true,
-          },
-        },
-      },
-    });
-
-    // Log the action
-    await prisma.adminLog.create({
-      data: {
-        userId,
-        stationId: alert.stationId,
-        action: "ALERT_RESOLVED",
-        entityType: "ALERT",
-        entityId: alert.id,
-        newValues: { status: "RESOLVED", resolutionNote },
-      },
-    });
-
-    return NextResponse.json(alert);
   } catch (error) {
     console.error("Error resolving alert:", error);
     return NextResponse.json(

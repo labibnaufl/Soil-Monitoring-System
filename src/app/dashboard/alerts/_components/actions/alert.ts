@@ -2,7 +2,9 @@
 
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { resolveAlert as resolveAlertService } from "@/lib/alert-resolve";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 
 async function requireAuth() {
   const session = await auth();
@@ -81,6 +83,10 @@ export async function updateAlertStatus(
 ) {
   const session = await requireAuth();
 
+  if (status === "RESOLVED") {
+    throw new Error("Gunakan resolveAlert untuk menyelesaikan notifikasi");
+  }
+
   const alert = await prisma.alert.findUnique({ where: { id: alertId } });
   if (!alert) throw new Error("Notifikasi tidak ditemukan");
 
@@ -114,39 +120,38 @@ export async function updateAlertStatus(
 // RESOLVE ALERT
 export async function resolveAlert(alertId: string, resolutionNote: string) {
   const session = await requireAuth();
+  const headerList = await headers();
 
-  const alert = await prisma.alert.findUnique({ where: { id: alertId } });
-  if (!alert) throw new Error("Notifikasi tidak ditemukan");
+  const outcome = await resolveAlertService({
+    alertId,
+    resolutionNote,
+    userId: session.user.id,
+    source: "WEB",
+    scope: {
+      stationId: session.user.stationId ?? null,
+      allowAllStations: session.user.role === "SUPER_ADMIN",
+    },
+    ipAddress:
+      headerList.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
+    userAgent: headerList.get("user-agent"),
+  });
 
-  // Non-super admins can only resolve alerts from their station
-  if (session.user.role !== "SUPER_ADMIN" && alert.stationId !== session.user.stationId) {
+  if (outcome.kind === "not_found") {
+    throw new Error("Notifikasi tidak ditemukan");
+  }
+  if (outcome.kind === "forbidden") {
     throw new Error("Anda tidak memiliki akses ke notifikasi ini");
   }
-
-  const updated = await prisma.alert.update({
-    where: { id: alertId },
-    data: {
-      status: "RESOLVED",
-      resolutionNote,
-      resolvedById: session.user.id,
-      resolvedAt: new Date(),
-    },
-  });
-
-  await prisma.adminLog.create({
-    data: {
-      userId: session.user.id,
-      stationId: alert.stationId,
-      action: "ALERT_RESOLVED",
-      entityType: "ALERT",
-      entityId: alertId,
-      newValues: { status: "RESOLVED", resolutionNote },
-    },
-  });
+  if (outcome.kind === "invalid_note") {
+    throw new Error("Catatan penyelesaian wajib diisi");
+  }
+  if (outcome.kind === "conflict") {
+    throw new Error("Notifikasi sudah diselesaikan");
+  }
 
   revalidatePath("/dashboard/alerts");
   revalidatePath(`/dashboard/alerts/${alertId}`);
-  return updated;
+  return outcome.alert;
 }
 
 // GET ALERT COUNTS (for sidebar badge)

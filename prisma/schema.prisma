@@ -212,6 +212,8 @@ model Alert {
   resolvedById    String?       @map("resolved_by_id")
   resolvedAt      DateTime?     @map("resolved_at")
   resolutionNote  String?       @map("resolution_note")
+  // Mobile resolve idempotency key (Planning.md 4.3): stable UUID per resolve action
+  clientItemId    String?       @unique @map("client_item_id")
 
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
@@ -318,6 +320,10 @@ model AdminLog {
   ipAddress   String?   @map("ip_address")
   userAgent   String?   @map("user_agent")
 
+  // Audit origin (Planning.md 4.3): web dashboard vs mobile app
+  source      AdminLogSource @default(WEB)
+  deviceId    String?   @map("device_id")
+
   createdAt   DateTime  @default(now()) @map("created_at")
 
   // Relations - user is nullable to preserve logs when user is deleted
@@ -328,6 +334,11 @@ model AdminLog {
   @@index([stationId, createdAt])
   @@index([action])
   @@map("admin_logs")
+}
+
+enum AdminLogSource {
+  WEB
+  MOBILE
 }
 
 // ============================================
