@@ -141,10 +141,9 @@ export async function GET(request: Request) {
         return NextResponse.json({
           category,
           items,
-          nextCursor:
-            hasMore && last
-              ? encodeCursor({ u: last.updatedAt.toISOString(), id: last.id })
-              : null,
+          nextCursor: last
+            ? encodeCursor({ u: last.updatedAt.toISOString(), id: last.id })
+            : null,
           hasMore,
           serverTime,
         });
@@ -152,9 +151,15 @@ export async function GET(request: Request) {
 
       case "readings": {
         const limit = parseLimit(params.get("limit"), 2000, 2000);
+        const readingsSince = new Date(
+          Date.now() - 30 * 24 * 60 * 60 * 1000
+        );
         const rows = await prisma.readings.findMany({
           where: keysetWhere(
-            { device: { stationId } },
+            {
+              device: { stationId },
+              dateTime: { gte: readingsSince },
+            },
             "createdAt",
             cursor,
             "c"
@@ -187,10 +192,9 @@ export async function GET(request: Request) {
         return NextResponse.json({
           category,
           items,
-          nextCursor:
-            hasMore && last
-              ? encodeCursor({ c: last.createdAt.toISOString(), id: last.id })
-              : null,
+          nextCursor: last
+            ? encodeCursor({ c: last.createdAt.toISOString(), id: last.id })
+            : null,
           hasMore,
           serverTime,
         });
@@ -256,10 +260,9 @@ export async function GET(request: Request) {
         return NextResponse.json({
           category,
           items,
-          nextCursor:
-            hasMore && last
-              ? encodeCursor({ d: last.date, dev: last.deviceId })
-              : null,
+          nextCursor: last
+            ? encodeCursor({ d: last.date, dev: last.deviceId })
+            : null,
           hasMore,
           serverTime,
         });
@@ -295,10 +298,9 @@ export async function GET(request: Request) {
         return NextResponse.json({
           category,
           items,
-          nextCursor:
-            hasMore && last
-              ? encodeCursor({ u: last.updatedAt.toISOString(), id: last.id })
-              : null,
+          nextCursor: last
+            ? encodeCursor({ u: last.updatedAt.toISOString(), id: last.id })
+            : null,
           hasMore,
           serverTime,
         });
